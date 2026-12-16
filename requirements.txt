@@ -1,0 +1,12 @@
+open_clip_torch
+pillow
+pillow-heif
+imagehash
+pytesseract
+reverse_geocoder
+scipy
+pandas>=2
+numpy
+matplotlib
+streamlit
+tqdm

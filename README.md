@@ -1,0 +1,182 @@
+# foto-triage
+
+Riordina in locale decine di migliaia di foto esportate da Google (Takeout): separa meme, screenshot e chat,
+elimina i duplicati sicuri, protegge le sequenze/raffiche e organizza il resto in `Anno/Luogo`.
+Include una dashboard con le metriche di precisione.
+
+> **Stato: v0.1.** Le fasi di scansione, duplicati, cartelle e report sono state provate su immagini di test;
+> la classificazione CLIP/OCR non ancora su foto reali. Prova sempre prima su un campione (`--limit 500`).
+> Il contesto completo del progetto (decisioni prese, prossimi passi) è in [CONTEXT.md](CONTEXT.md).
+
+## Come funziona
+
+```
+Takeout ──► scan ──► dedup ──► classify ──► plan ──► apply ──► (finalize)
+            hash     sequenze   CLIP+OCR    luoghi   copia      togli metadati
+            EXIF     duplicati  confidence  cartelle SSD        e rinomina
+            JSON     date ered.
+```
+
+Tutto gira sul tuo computer (nessuna foto esce). I modelli sono CLIP (zero-shot: non serve addestrarlo)
+e Tesseract per l'OCR. Funziona su CPU, e usa la GPU NVIDIA da sola se la trova.
+
+## Cartelle prodotte sull'SSD
+
+```
+SSD/
+├─ Foto/
+│   ├─ 2023/Roma/               foto con data e GPS
+│   ├─ 2023/Roma/Ereditate/     versioni modificate che hanno ereditato data/luogo da un originale
+│   ├─ 2023/Senza_luogo/        con data ma senza GPS
+│   └─ Senza_data/Persone|Paesaggi|Citta|Cibo|Animali|Altro/
+├─ Da_gestire/
+│   ├─ Meme/  Screenshot/  Chat/  Documenti/  Scaricate/
+│   └─ Dubbi/                   confidenza bassa, ambiguità, file illeggibili
+└─ Da_cestinare/
+    ├─ identico/                stessi byte di un altro file
+    └─ copia_senza_metadati/    copia ridimensionata di un originale con metadati (match unico)
+```
+
+## Principi di sicurezza
+
+1. **Nel dubbio si tiene.** Un file con propri metadati (EXIF/JSON) è cestinabile solo se è identico byte per byte a un altro.
+2. **Le sequenze sono protette.** Foto della stessa fotocamera a meno di 10 secondi l'una dall'altra ricevono un `seq_id`;
+   nessuna somiglianza visiva può cancellarle. Il report mostra una verifica (integrità sequenze = 100%).
+3. **Mai cancellare.** Lo script copia (di default) e sposta nelle cartelle; lo svuotamento di `Da_cestinare` lo fai tu.
+4. **Ogni decisione è tracciata** in `catalog.csv` (`status`, `motivo`, `riferimento`).
+5. I metadati si tolgono solo nell'ultimo passo, con conferma esplicita.
+
+## Installazione (Debian/Ubuntu)
+
+```bash
+git clone https://github.com/<tuo-utente>/foto-triage.git
+cd foto-triage
+sudo apt update
+sudo apt install -y libimage-exiftool-perl tesseract-ocr tesseract-ocr-ita tesseract-ocr-eng python3-venv python3-pip
+python3 -m venv ~/foto-env
+source ~/foto-env/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+```
+
+- `git clone ...`: scarica il repository; `cd foto-triage` entra nella cartella.
+- `sudo apt update`: aggiorna l'elenco dei pacchetti (`sudo` = permessi di amministratore).
+- `sudo apt install -y ...`: installa exiftool (metadati), Tesseract con lingue italiano e inglese (OCR) e gli strumenti per gli ambienti Python; `-y` accetta le conferme.
+- `python3 -m venv ~/foto-env`: crea un ambiente Python isolato in `~/foto-env`.
+- `source ~/foto-env/bin/activate`: lo attiva (da rifare a ogni nuovo terminale).
+- `pip install torch --index-url ...cpu`: installa PyTorch nella versione solo CPU, scaricandolo dall'indirizzo indicato in `--index-url`. Con una GPU NVIDIA usa invece le istruzioni su pytorch.org.
+- `pip install -r requirements.txt`: installa le altre librerie elencate nel file.
+
+Requisiti: Python 3.10+ e pandas 2+. Tutti i comandi vanno lanciati dalla cartella `foto-triage`.
+
+## Uso
+
+Sostituisci i percorsi con i tuoi. `--work` è la cartella dove vengono salvati catalogo e cache (default `~/foto_work`).
+
+**1. Prova su un campione casuale di 500 foto**
+
+```bash
+python -m foto_triage analizza --src ~/Takeout --work ~/foto_work --limit 500
+```
+
+- `python -m foto_triage`: avvia il pacchetto come programma.
+- `analizza`: esegue di seguito scan, dedup, classify e plan.
+- `--src`: cartella con le foto esportate (le sottocartelle sono incluse; i file `.json` di Takeout devono restare accanto alle foto).
+- `--work`: cartella di lavoro.
+- `--limit 500`: elabora solo 500 foto scelte a caso (stesso campione a ogni esecuzione).
+
+La prima volta il modello CLIP (~600 MB) viene scaricato automaticamente.
+
+**2. Apri la dashboard, etichetta circa 300 foto e leggi le metriche**
+
+```bash
+streamlit run dashboard.py
+```
+
+- `streamlit run dashboard.py`: avvia la dashboard locale nel browser (di solito su `http://localhost:8501`).
+- Nella scheda *Etichetta campione* indichi la categoria giusta di alcune foto. La scheda *Valutazione* calcola precisione, recall e propone la soglia di confidenza.
+
+**3. Aggiorna le soglie in `foto_triage/config.py` (`CONF_MIN`) e riapplicale senza ricalcolare**
+
+```bash
+python -m foto_triage soglie --work ~/foto_work
+```
+
+- `soglie`: rilegge `conf` e `margin` già salvati e rimette in `Dubbi` solo le foto sotto soglia.
+
+**4. Su tutto l'archivio**
+
+```bash
+python -m foto_triage analizza --src ~/Takeout --work ~/foto_work --force
+```
+
+```bash
+python -m foto_triage apply --work ~/foto_work --dst /media/$USER/SSD_Foto
+```
+
+```bash
+python -m foto_triage report --work ~/foto_work
+```
+
+- `--force`: riparte da zero ignorando il catalogo del test (gli embedding CLIP già calcolati restano in cache).
+- `apply`: copia i file nelle cartelle sull'SSD (`--dst`). Opzioni: `--move` sposta invece di copiare; `--salta-cestino` non copia i file da cestinare. Se si interrompe, rilanciato riprende da dove era.
+- `report`: salva grafici PNG e `report.html` in `~/Downloads/foto-triage-report` (cambia con `--out`).
+
+**5. (Opzionale, irreversibile sull'SSD) togli i metadati e rinomina con la data**
+
+```bash
+python -m foto_triage finalize --work ~/foto_work --dst /media/$USER/SSD_Foto --yes
+```
+
+- Rimuove i metadati con exiftool mantenendo orientamento e profilo colore; poi rinomina i file di `Foto/` in `AAAA-MM-GG_HHMMSS_nomeoriginale.jpg`.
+- Senza `--yes` non fa nulla. Se hai usato `apply --move`, non hai più gli originali: fai prima una prova su una copia.
+- Opzioni: `--no-strip` (solo rinomina), `--no-rename` (solo metadati).
+
+I singoli passi si possono lanciare anche separatamente: `scan`, `dedup`, `classify`, `plan` (vedi `python -m foto_triage --help`).
+
+## Parametri da tarare (`foto_triage/config.py`)
+
+| Parametro | Default | Significato |
+|---|---|---|
+| `SEQ_GAP_S` | 10 | secondi massimi tra due foto della stessa sequenza |
+| `DUP_MAX` | 4 | distanza massima (hash percettivo) per considerare una copia identica |
+| `MOD_MAX` | 12 | distanza massima per considerare una versione modificata |
+| `MARGIN` | 6 | scarto minimo tra il miglior candidato e il secondo (altrimenti `Dubbi`) |
+| `CONF_MIN`, `MARGIN_MIN` | 0.45, 0.10 | sotto queste soglie la foto va in `Dubbi` |
+| `HOME_CC` | IT | paese "di casa": all'estero la cartella luogo diventa `Città_CC` |
+
+## Metriche
+
+- **Dubbi %**: quanto lavoro manuale resta.
+- **Precisione e recall per categoria** e **curva copertura/precisione**, separate per foto con e senza metadati (dalle etichette manuali).
+- **Integrità sequenze**: devono restare tutti i fotogrammi distinti di ogni sequenza (obiettivo 100%).
+- **Fonte della data**: quante date vengono da EXIF, JSON, nome file o ereditate.
+
+## Struttura del codice
+
+```
+foto-triage/
+├─ README.md / CONTEXT.md / requirements.txt
+├─ dashboard.py              interfaccia grafica locale (Streamlit)
+└─ foto_triage/
+   ├─ __main__.py            comandi da terminale
+   ├─ config.py              categorie, soglie, nomi cartelle
+   ├─ catalogo.py            lettura/scrittura del CSV
+   ├─ scan.py                inventario, hash, metadati
+   ├─ dedup.py               sequenze, duplicati, date ereditate
+   ├─ ocr.py                 conteggio parole con Tesseract
+   ├─ classify.py            classificazione con CLIP
+   ├─ plan.py                luoghi, cartelle di destinazione, copia
+   ├─ valutazione.py         etichette manuali e precisione
+   ├─ metrics.py             grafici e report
+   └─ finalize.py            rimozione metadati e rinomina
+```
+
+## Limiti noti
+
+- I video non vengono toccati. Il riconoscimento delle singole persone non è incluso.
+- Takeout ha casi particolari nei nomi dei JSON: quelli più comuni sono gestiti, non tutti.
+- La data del JSON è in UTC e quella EXIF è locale: a cavallo della mezzanotte di Capodanno l'anno può differire.
+- Il luogo è la città più vicina (offline, database GeoNames), non l'indirizzo; i nomi possono essere in inglese (es. `Rome`).
+- La rimozione metadati non riguarda HEIC/HEIF.
+- I pesi euristici in `classify.py` (funzione `fattori`) sono ragionevoli ma da tarare sul tuo archivio.

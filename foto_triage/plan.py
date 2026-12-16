@@ -1,0 +1,81 @@
+"""Luoghi, cartelle di destinazione e copia/spostamento dei file."""
+import re
+import shutil
+from pathlib import Path
+
+from tqdm import tqdm
+
+from .catalogo import carica, numero, salva
+from .config import D_CESTINARE, D_FOTO, D_GESTIRE, HOME_CC, KEEP, MANAGE
+
+
+def nome_luogo(r):
+    n = re.sub(r'[\\/:*?"<>|]', "", r.get("name", "")).strip() or "Senza_luogo"  # toglie caratteri vietati
+    cc = r.get("cc", "")
+    return n if cc == HOME_CC or not cc else f"{n}_{cc}"
+
+
+def assegna_luoghi(df):
+    """Da latitudine/longitudine al nome della città più vicina (offline, libreria reverse_geocoder)."""
+    lat, lon = numero(df["lat"]), numero(df["lon"])
+    ok = lat.notna() & lon.notna() & (df["status"] != "cestina")
+    if not ok.any():
+        return
+    import reverse_geocoder as rg
+    chiavi = [(round(a, 2), round(b, 2)) for a, b in zip(lat[ok], lon[ok])]  # ~1 km: meno ricerche
+    uniche = sorted(set(chiavi))
+    mappa = {c: nome_luogo(r) for c, r in zip(uniche, rg.search(uniche, mode=1))}
+    df.loc[ok, "luogo"] = [mappa[c] for c in chiavi]
+
+
+def cartella_dest(r):
+    if r["status"] == "cestina":
+        return f"{D_CESTINARE}/{r['motivo']}"
+    if r["status"] == "dubbi":
+        return f"{D_GESTIRE}/Dubbi"
+    cat = r["categoria"]
+    if cat in MANAGE:
+        return f"{D_GESTIRE}/{MANAGE[cat][0]}"
+    if cat not in KEEP:
+        return f"{D_GESTIRE}/Non_classificate"
+    if r["date"]:
+        base = f"{D_FOTO}/{r['date'][:4]}/{r['luogo'] or 'Senza_luogo'}"
+        return base + "/Ereditate" if r["date_source"] == "duplicato" else base
+    return f"{D_FOTO}/Senza_data/{KEEP[cat][0]}"
+
+
+def pianifica(work):
+    df = carica(work)
+    assegna_luoghi(df)
+    df["dest_dir"] = [cartella_dest(r) for r in df.to_dict("records")]
+    salva(df, work)
+    riassunto = df["dest_dir"].str.replace(r"^(Foto)/\d{4}/.*$", r"\1/Anno-Luogo", regex=True)
+    print(riassunto.value_counts().to_string())
+
+
+def applica(work, dst, sposta=False, salta_cestino=False):
+    df = carica(work)
+    dst = Path(dst).expanduser()
+    operazione = shutil.move if sposta else shutil.copy2  # copy2 mantiene anche la data di modifica
+    fatti = 0
+    try:
+        for i, r in tqdm(list(df.iterrows()), desc="copia" if not sposta else "sposta"):
+            if r["dest_dir"] == "" or (r["dest"] and (dst / r["dest"]).exists()):
+                continue                                       # già fatto (si può riprendere dopo un'interruzione)
+            if salta_cestino and r["status"] == "cestina":
+                continue
+            cartella = dst / r["dest_dir"]
+            cartella.mkdir(parents=True, exist_ok=True)
+            target = cartella / r["name"]
+            k = 1
+            while target.exists():                             # stesso nome: aggiunge _1, _2 ... senza sovrascrivere
+                target = cartella / f"{Path(r['name']).stem}_{k}{Path(r['name']).suffix}"
+                k += 1
+            operazione(r["path"], target)
+            df.at[i, "dest"] = target.relative_to(dst).as_posix()
+            fatti += 1
+            if fatti % 500 == 0:
+                salva(df, work)                                # salvataggio periodico
+    finally:
+        salva(df, work)
+    print(f"Fatto: {fatti} file in {dst}")

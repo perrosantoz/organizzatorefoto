@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+foto_work/
+*.npz
+catalog.csv
+labels.csv
+sample.csv
