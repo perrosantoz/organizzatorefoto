@@ -49,8 +49,8 @@ SSD/
 ## Installazione (Debian/Ubuntu)
 
 ```bash
-git clone https://github.com/<tuo-utente>/foto-triage.git
-cd foto-triage
+git clone https://github.com/perrosantoz/organizzatorefoto.git
+cd organizzatorefoto
 sudo apt update
 sudo apt install -y libimage-exiftool-perl tesseract-ocr tesseract-ocr-ita tesseract-ocr-eng python3-venv python3-pip
 python3 -m venv ~/foto-env
@@ -59,7 +59,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 ```
 
-- `git clone ...`: scarica il repository; `cd foto-triage` entra nella cartella.
+- `git clone ...`: scarica il repository; `cd organizzatorefoto` entra nella cartella.
 - `sudo apt update`: aggiorna l'elenco dei pacchetti (`sudo` = permessi di amministratore).
 - `sudo apt install -y ...`: installa exiftool (metadati), Tesseract con lingue italiano e inglese (OCR) e gli strumenti per gli ambienti Python; `-y` accetta le conferme.
 - `python3 -m venv ~/foto-env`: crea un ambiente Python isolato in `~/foto-env`.
@@ -67,7 +67,7 @@ pip install -r requirements.txt
 - `pip install torch --index-url ...cpu`: installa PyTorch nella versione solo CPU, scaricandolo dall'indirizzo indicato in `--index-url`. Con una GPU NVIDIA usa invece le istruzioni su pytorch.org.
 - `pip install -r requirements.txt`: installa le altre librerie elencate nel file.
 
-Requisiti: Python 3.10+ e pandas 2+. Tutti i comandi vanno lanciati dalla cartella `foto-triage`.
+Requisiti: Python 3.10+ e pandas 2+. Tutti i comandi vanno lanciati dalla cartella `organizzatorefoto`.
 
 ## Uso
 
@@ -155,7 +155,7 @@ I singoli passi si possono lanciare anche separatamente: `scan`, `dedup`, `class
 ## Struttura del codice
 
 ```
-foto-triage/
+organizzatorefoto/
 ├─ README.md / CONTEXT.md / requirements.txt
 ├─ dashboard.py              interfaccia grafica locale (Streamlit)
 └─ foto_triage/
