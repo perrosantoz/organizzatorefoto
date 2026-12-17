@@ -55,7 +55,7 @@ sudo apt update
 sudo apt install -y libimage-exiftool-perl tesseract-ocr tesseract-ocr-ita tesseract-ocr-eng python3-venv python3-pip
 python3 -m venv ~/foto-env
 source ~/foto-env/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 ```
 
@@ -64,7 +64,7 @@ pip install -r requirements.txt
 - `sudo apt install -y ...`: installa exiftool (metadati), Tesseract con lingue italiano e inglese (OCR) e gli strumenti per gli ambienti Python; `-y` accetta le conferme.
 - `python3 -m venv ~/foto-env`: crea un ambiente Python isolato in `~/foto-env`.
 - `source ~/foto-env/bin/activate`: lo attiva (da rifare a ogni nuovo terminale).
-- `pip install torch --index-url ...cpu`: installa PyTorch nella versione solo CPU, scaricandolo dall'indirizzo indicato in `--index-url`. Con una GPU NVIDIA usa invece le istruzioni su pytorch.org.
+- `pip install torch torchvision --index-url ...cpu`: installa PyTorch e torchvision **insieme**, nella versione solo CPU, dall'indirizzo indicato in `--index-url`. Vanno installati nello stesso comando: se le versioni non combaciano compare l'errore `operator torchvision::nms does not exist`. Con una GPU NVIDIA usa invece le istruzioni su pytorch.org.
 - `pip install -r requirements.txt`: installa le altre librerie elencate nel file.
 
 Requisiti: Python 3.10+ e pandas 2+. Tutti i comandi vanno lanciati dalla cartella `organizzatorefoto`.
@@ -180,3 +180,11 @@ organizzatorefoto/
 - Il luogo è la città più vicina (offline, database GeoNames), non l'indirizzo; i nomi possono essere in inglese (es. `Rome`).
 - La rimozione metadati non riguarda HEIC/HEIF.
 - I pesi euristici in `classify.py` (funzione `fattori`) sono ragionevoli ma da tarare sul tuo archivio.
+
+## Problemi frequenti
+
+**`RuntimeError: operator torchvision::nms does not exist`**: torch e torchvision hanno versioni diverse. Reinstallali insieme dall'indice CPU:
+
+```bash
+pip install --force-reinstall torch torchvision --index-url https://download.pytorch.org/whl/cpu
+```
