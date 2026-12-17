@@ -46,7 +46,27 @@ SSD/
 4. **Ogni decisione è tracciata** in `catalog.csv` (`status`, `motivo`, `riferimento`).
 5. I metadati si tolgono solo nell'ultimo passo, con conferma esplicita.
 
-## Installazione (Debian/Ubuntu)
+## Comando unico (consigliato)
+
+```bash
+./riordina.sh ~/Takeout /media/$USER/SSD_Foto --prova
+```
+
+```bash
+./riordina.sh ~/Takeout /media/$USER/SSD_Foto
+```
+
+- `./riordina.sh`: lo script nella cartella del progetto. La prima volta installa da solo exiftool, Tesseract (chiede la password) e l'ambiente Python in `~/foto-env`, con torch e torchvision abbinati.
+- primo argomento: la cartella del batch di foto esportate; secondo: la cartella di destinazione sull'SSD.
+- `--prova`: analizza solo 500 foto e non copia nulla, per controllare i risultati nel report.
+- senza opzioni: analizza tutto il batch, lo copia riorganizzato sull'SSD (gli originali restano) e salva il report in `~/Downloads/foto-triage-report/<batch>/report.html`.
+- `--ricomincia`: rifà l'analisi del batch da zero (gli embedding CLIP già calcolati restano in cache).
+- Se si interrompe, rilanciando lo stesso comando riparte dalla copia senza duplicare i file.
+- Ogni batch ha la sua cartella di lavoro `~/foto_work/<nome cartella>`, quindi conviene dare a ogni export un nome diverso (es. `Takeout_2026-12`).
+
+Le sezioni seguenti descrivono i singoli passi, utili per tarare soglie e categorie.
+
+## Installazione manuale (Debian/Ubuntu)
 
 ```bash
 git clone https://github.com/perrosantoz/organizzatorefoto.git
