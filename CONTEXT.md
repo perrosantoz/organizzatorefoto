@@ -12,7 +12,7 @@ Come ultimo passo, opzionale: togliere i metadati e rinominare i file con la dat
 - Programma personalizzato in Python (no Immich), tutto in locale. Classificazione zero-shot con CLIP (open_clip) + OCR Tesseract + euristiche (nome file, metadati, proporzioni).
 - Macchina: Linux sul PC con Ryzen AI 9, solo CPU. Alternativa: Windows con GPU NVIDIA 6-8 GB (CUDA 13). Il portatile MSI del 2018 (Debian, vecchio) è escluso. Il codice sceglie da solo GPU o CPU.
 - Le foto da tenere vanno in `Foto/Anno/Luogo/` (la categoria soggetto resta solo nel CSV). Quelle senza data in `Foto/Senza_data/<categoria>/`.
-- Da gestire a mano: `Da_gestire/` con Meme, Screenshot, Chat, Documenti, Scaricate, Dubbi.
+- Da gestire a mano: `Da_gestire/` con Meme, Screenshot, Chat, Documenti, Scaricate, Dubbi. I dubbi con data (e file leggibile) vanno invece in `Foto/<Anno>/Dubbi/`; in `Da_gestire/Dubbi/` restano quelli senza data e i file illeggibili.
 - Duplicati: identici byte per byte e copie senza metadati con un unico originale simile -> `Da_cestinare/`. Mai cancellare. Con più candidati simili (raffiche) -> `Dubbi/`.
 - Sequenze: stessa fotocamera, scatti a <= 10 s -> `seq_id`; mai cestinate se non identiche byte per byte. Metrica di controllo: integrità sequenze = 100%.
 - Versioni modificate ma riconoscibili: si tengono, ereditano data e luogo, in `Anno/Luogo/Ereditate/`.

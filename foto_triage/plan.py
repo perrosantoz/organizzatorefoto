@@ -33,7 +33,9 @@ def cartella_dest(r):
     if r["status"] == "cestina":
         return f"{D_CESTINARE}/{r['motivo']}"
     if r["status"] == "dubbi":
-        return f"{D_GESTIRE}/Dubbi"
+        if r["date"] and not r["errore"]:          # dubbio con data: nella cartella Dubbi del suo anno
+            return f"{D_FOTO}/{r['date'][:4]}/Dubbi"
+        return f"{D_GESTIRE}/Dubbi"                 # senza data o file illeggibile
     luogo = r["luogo"] or "Senza_luogo"
     if r["tipo"] == "video":   # video: solo in base ai metadati
         if not r["date"]:
@@ -60,7 +62,8 @@ def pianifica(work):
     assegna_luoghi(df)
     df["dest_dir"] = [cartella_dest(r) for r in df.to_dict("records")]
     salva(df, work)
-    riassunto = df["dest_dir"].str.replace(r"^(Foto)/\d{4}/.*$", r"\1/Anno-Luogo", regex=True)
+    riassunto = (df["dest_dir"].str.replace(r"^Foto/\d{4}/Dubbi$", "Foto/Anno/Dubbi", regex=True)
+                 .str.replace(r"^(Foto)/\d{4}/(?!Dubbi$).*$", r"\1/Anno-Luogo", regex=True))
     print(riassunto.value_counts().to_string())
 
 

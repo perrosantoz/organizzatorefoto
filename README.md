@@ -28,11 +28,12 @@ SSD/
 │   ├─ 2023/Roma/               foto e video con data e GPS
 │   ├─ 2023/Roma/Ereditate/     versioni modificate che hanno ereditato data/luogo da un originale
 │   ├─ 2023/Senza_luogo/        con data ma senza GPS
+│   ├─ 2023/Dubbi/              dubbi con data (confidenza bassa, copie ambigue), da ricontrollare
 │   └─ Senza_data/Persone|Paesaggi|Citta|Cibo|Animali|Altro/
 ├─ Da_gestire/
 │   ├─ Meme/  Screenshot/  Chat/  Documenti/  Scaricate/
 │   ├─ GIF/                     GIF senza data affidabile (di solito meme da WhatsApp)
-│   └─ Dubbi/                   confidenza bassa, ambiguità, file illeggibili
+│   └─ Dubbi/                   dubbi senza data e file illeggibili
 ├─ Video_senza_data/            video senza nessuna data
 └─ Da_cestinare/
     ├─ identico/                stessi byte di un altro file

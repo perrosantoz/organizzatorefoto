@@ -37,6 +37,8 @@ def riepilogo(df):
 def _gruppo_dest(d):
     if d.startswith("Foto/Senza_data"):
         return "Foto/Senza_data"
+    if d.startswith("Foto/") and d.endswith("/Dubbi"):
+        return "Foto/Anno/Dubbi"
     if d.startswith("Foto/") or d.startswith("Video/"):
         return "Foto/Anno-Luogo" + ("/Ereditate" if d.endswith("Ereditate") else "")
     return "/".join(d.split("/")[:2])
