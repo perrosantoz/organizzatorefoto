@@ -16,12 +16,23 @@ def hamming_matrice(a, b):
     return TAB_POPCOUNT[byte].sum(axis=2, dtype=np.int16)        # conta i bit a 1
 
 
+def ha_metadati(df):
+    """True se la foto ha una propria data EXIF o JSON, qualunque sia la fonte scelta per ordinarla."""
+    return (df["exif_dt"] != "") | (df["json_dt"] != "")
+
+
+def data_scatto(df):
+    """Data di scatto dai metadati (EXIF, poi JSON): base per sequenze, indipendente da DATA_DAL_NOME_PRIMA."""
+    return df["exif_dt"].where(df["exif_dt"] != "", df["json_dt"])
+
+
 def assegna_sequenze(df):
     """Foto della stessa fotocamera con scatti a meno di SEQ_GAP_S secondi: stesso seq_id."""
-    sel = df[(df["tipo"] == "foto") & df["date_source"].isin(["exif", "json"]) & (df["date"].str.len() == 19)]
+    scatto = data_scatto(df)
+    sel = df[(df["tipo"] == "foto") & (scatto.str.len() == 19)]
     contatore = 0
     for _, g in sel.groupby(sel["make"] + "|" + sel["model"]):
-        g = g.assign(_t=pd.to_datetime(g["date"], format="ISO8601")).sort_values(["_t", "name"])
+        g = g.assign(_t=pd.to_datetime(scatto[g.index], format="ISO8601")).sort_values(["_t", "name"])
         nuovo = (g["_t"].diff().dt.total_seconds().fillna(1e9) > SEQ_GAP_S).cumsum()  # nuovo blocco quando il salto è grande
         for _, blocco in g.groupby(nuovo):
             if len(blocco) >= 2:
@@ -33,7 +44,8 @@ def duplicati_esatti(df):
     """File con lo stesso SHA-256: se ne tiene uno (quello con i metadati migliori), gli altri vanno in cestino."""
     dup = df[df.duplicated("sha256", keep=False) & (df["sha256"] != "")]
     for _, g in dup.groupby("sha256"):
-        g = g.assign(_o=g["date_source"].map(ORDINE_FONTE), _l=g["path"].str.len()).sort_values(["_o", "_l", "path"])
+        g = g.assign(_m=~ha_metadati(g), _o=g["date_source"].map(ORDINE_FONTE).fillna(4),  # tiene prima chi ha metadati
+                     _l=g["path"].str.len()).sort_values(["_m", "_o", "_l", "path"])
         tieni = g.index[0]
         for i in g.index[1:]:
             imposta(df, i, status="cestina", motivo="identico", riferimento=df.at[tieni, "path"])
@@ -42,8 +54,8 @@ def duplicati_esatti(df):
 def copie_senza_metadati(df):
     """Per le foto senza data EXIF/JSON cerca l'originale con metadati più simile (hash percettivo)."""
     tenute = df[(df["status"] == "keep") & (df["phash"] != "") & (df["tipo"] == "foto")]  # solo foto
-    ancore = tenute[tenute["date_source"].isin(["exif", "json"])]
-    cand = tenute[~tenute["date_source"].isin(["exif", "json"])]
+    ancore = tenute[ha_metadati(tenute)]   # mai cestinare una foto con i propri metadati
+    cand = tenute[~ha_metadati(tenute)]
     if ancore.empty or cand.empty:
         return
     ha = np.array([int(h, 16) for h in ancore["phash"]], dtype=np.uint64)

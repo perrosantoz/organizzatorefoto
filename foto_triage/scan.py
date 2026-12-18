@@ -18,13 +18,18 @@ from pebble import ProcessPool
 from tqdm import tqdm
 
 from .catalogo import COLONNE, percorso_catalogo, salva
-from .config import tipo_file
+from .config import DATA_DAL_NOME_PRIMA, tipo_file
 
 # Data nel nome: 20230714, 2023-07-14, 20230714_153022, IMG-20230714-WA0003 ...
-RE_NOME_DATA = re.compile(
-    r"(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
-    r"(?:[-_. T]?([01]\d|2[0-3])([0-5]\d)([0-5]\d))?(?!\d)"
-)
+# Ora opzionale dopo la data: 153022, 15.30.22, 15-30-22, 15_30_22, "at 15.30.22", "alle 15.30.22", con o senza millisecondi
+_ORA = (r"(?:(?:[-_. T]|\s+(?:at|alle|um|a las)\s+)?"
+        r"([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d)(?:\d{1,3}|[._]\d{1,3})?)?(?!\d)")
+# Anno-mese-giorno: 20230714, 2023-07-14, 2023_07_14, IMG_20230714_153022, PXL_20230714_153022123
+RE_NOME_AMG = re.compile(r"(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])" + _ORA)
+# Giorno-mese-anno, separatori obbligatori: 14-07-2023, 14.07.2023, 14_07_2023 (formato italiano)
+RE_NOME_GMA = re.compile(r"(?<!\d)(0?[1-9]|[12]\d|3[01])[-_. ](0?[1-9]|1[0-2])[-_. ]((?:19|20)\d{2})" + _ORA)
+# Timestamp Unix (secondi o millisecondi): FB_IMG_1689341422123.jpg, received_1689341422.jpeg, 1689341422123.jpg
+RE_NOME_EPOCH = re.compile(r"^(?:fb_img_|received_|image_|img_)?(1[0-9]{9})(\d{3})?(?:[-_ (].*)?$", re.IGNORECASE)
 RE_COPIA = re.compile(r"^(.*)\((\d+)\)(\.[^.]+)$")  # "foto(1).jpg": schema dei duplicati di Takeout
 # Processi in parallelo: su un disco esterno troppe letture insieme rallentano (il disco salta da un file all'altro)
 PROCESSI = int(os.environ.get("FOTO_PROCESSI", min(os.cpu_count() or 4, 8)))
@@ -145,17 +150,31 @@ def dati_json(p):
 
 def data_da_nome(nome):
     """Estrae una data dal nome file; restituisce 'AAAA-MM-GG' oppure 'AAAA-MM-GGTHH:MM:SS'."""
-    m = RE_NOME_DATA.search(nome)
-    if not m:
-        return ""
-    a, me, g, hh, mi, ss = m.groups()
-    try:
-        if hh:
-            return datetime(int(a), int(me), int(g), int(hh), int(mi), int(ss)).isoformat()
-        datetime(int(a), int(me), int(g))  # controlla che il giorno esista (niente 31 febbraio)
-        return f"{a}-{me}-{g}"
-    except ValueError:
-        return ""
+    stem = nome.rsplit(".", 1)[0]
+    oggi = datetime.now()
+    candidati = []
+    m = RE_NOME_AMG.search(stem)
+    if m:
+        a, me, g, hh, mi, ss = m.groups()
+        candidati.append((a, me, g, hh, mi, ss))
+    m = RE_NOME_GMA.search(stem)
+    if m:
+        g, me, a, hh, mi, ss = m.groups()
+        candidati.append((a, me, g, hh, mi, ss))
+    for a, me, g, hh, mi, ss in candidati:
+        try:
+            d = datetime(int(a), int(me), int(g), int(hh or 0), int(mi or 0), int(ss or 0))  # niente 31 febbraio
+        except ValueError:
+            continue
+        if d > oggi:                       # una data nel futuro non è una data di scatto
+            continue
+        return d.isoformat() if hh else d.strftime("%Y-%m-%d")
+    m = RE_NOME_EPOCH.match(stem)
+    if m:
+        d = datetime.fromtimestamp(int(m.group(1)))  # ora locale
+        if datetime(2004, 1, 1) <= d <= oggi:        # solo date plausibili per una foto digitale
+            return d.isoformat()
+    return ""
 
 
 def chiave_file(path):
@@ -342,8 +361,12 @@ def esegui(src, work, limite=0, force=False, processi=None):
             mtime_dt=datetime.fromtimestamp(os.path.getmtime(p)).isoformat(),
             lat=lat, lon=lon,
         )
-        # Cascata delle fonti: EXIF > JSON > nome file (la data di modifica NON viene usata per ordinare)
-        for fonte, v in (("exif", exif_dt), ("json", json_dt), ("nome", riga["nome_dt"])):
+        # Cascata delle fonti: EXIF > JSON > nome file (la data di modifica NON viene usata per ordinare).
+        # Con DATA_DAL_NOME_PRIMA = True il nome file passa davanti a tutto.
+        fonti = [("exif", exif_dt), ("json", json_dt), ("nome", riga["nome_dt"])]
+        if DATA_DAL_NOME_PRIMA:
+            fonti = fonti[2:] + fonti[:2]
+        for fonte, v in fonti:
             if v:
                 riga["date"], riga["date_source"] = v, fonte
                 break

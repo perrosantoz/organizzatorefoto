@@ -17,6 +17,9 @@ D_CESTINARE = "Da_cestinare"
 D_VIDEO_SENZA_DATA = "Video_senza_data"
 D_GIF = "Da_gestire/GIF"
 VIDEO_INSIEME_ALLE_FOTO = True  # True: video in Foto/Anno/Luogo; False: in Video/Anno/Luogo
+# Fonte della data: False = EXIF > JSON Takeout > nome file (consigliato: il nome delle foto WhatsApp
+# è la data di ricezione, non di scatto); True = la data scritta nel nome file vince su tutto.
+DATA_DAL_NOME_PRIMA = False
 HOME_CC = "IT"  # codice paese "di casa": all'estero il luogo diventa Città_CC
 
 # Categorie: chiave -> (nome cartella, prompt per CLIP). I prompt sono in inglese perché CLIP funziona meglio così.

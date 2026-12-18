@@ -39,6 +39,23 @@ SSD/
     └─ copia_senza_metadati/    copia ridimensionata di un originale con metadati (match unico)
 ```
 
+## Da dove viene la data
+
+In ordine: **EXIF** della foto → **JSON di Takeout** → **data scritta nel nome file**. La data di modifica del file non viene mai usata (spesso è la data dell'export).
+
+Formati di nome riconosciuti, tra gli altri:
+
+| Esempio | Data |
+|---|---|
+| `IMG_20230714_153022.jpg`, `PXL_20230714_153022123.jpg`, `VID_20230714_153022.mp4` | 14/07/2023 15:30:22 |
+| `IMG-20230714-WA0003.jpg` (WhatsApp) | 14/07/2023 |
+| `WhatsApp Image 2023-07-14 at 15.30.22.jpeg`, `Schermata 2023-07-14 alle 15.30.22.png` | 14/07/2023 15:30:22 |
+| `Screenshot_2023-07-14-15-30-22-123_...jpg`, `Screenshot from 2023-07-14 15-30-22.png` | 14/07/2023 15:30:22 |
+| `14-07-2023.jpg`, `foto 14.07.2023.jpg` (giorno-mese-anno) | 14/07/2023 |
+| `FB_IMG_1689341422123.jpg`, `received_1689341422.jpeg` (timestamp) | 14/07/2023 |
+
+Date impossibili (31 febbraio) o nel futuro vengono scartate. Per far vincere sempre il nome file sui metadati, in `foto_triage/config.py` metti `DATA_DAL_NOME_PRIMA = True`. Attenzione: per WhatsApp il nome contiene la data di **ricezione**, non di scatto. La protezione delle sequenze e dei duplicati usa comunque i metadati, qualunque sia l'impostazione.
+
 ## Video e GIF
 
 Non vengono classificati per contenuto (CLIP lavora solo sulle foto): si ordinano con i metadati.
@@ -178,6 +195,7 @@ I singoli passi si possono lanciare anche separatamente: `scan`, `dedup`, `class
 | `MOD_MAX` | 12 | distanza massima per considerare una versione modificata |
 | `MARGIN` | 6 | scarto minimo tra il miglior candidato e il secondo (altrimenti `Dubbi`) |
 | `CONF_MIN`, `MARGIN_MIN` | 0.45, 0.10 | sotto queste soglie la foto va in `Dubbi` |
+| `DATA_DAL_NOME_PRIMA` | False | True: la data nel nome file ha la precedenza su EXIF e JSON |
 | `VIDEO_INSIEME_ALLE_FOTO` | True | video nelle cartelle `Foto/Anno/Luogo` (False: cartella `Video/` separata) |
 | `HOME_CC` | IT | paese "di casa": all'estero la cartella luogo diventa `Città_CC` |
 

@@ -16,7 +16,8 @@ Come ultimo passo, opzionale: togliere i metadati e rinominare i file con la dat
 - Duplicati: identici byte per byte e copie senza metadati con un unico originale simile -> `Da_cestinare/`. Mai cancellare. Con più candidati simili (raffiche) -> `Dubbi/`.
 - Sequenze: stessa fotocamera, scatti a <= 10 s -> `seq_id`; mai cestinate se non identiche byte per byte. Metrica di controllo: integrità sequenze = 100%.
 - Versioni modificate ma riconoscibili: si tengono, ereditano data e luogo, in `Anno/Luogo/Ereditate/`.
-- Data in cascata: EXIF > JSON Takeout > nome file > ereditata da una foto quasi identica. La data di modifica del file NON si usa.
+- Data in cascata: EXIF > JSON Takeout > nome file > ereditata da una foto quasi identica. La data di modifica del file NON si usa. Nome file: molti formati (AAAAMMGG, GG-MM-AAAA, WhatsApp, screenshot, timestamp FB). Opzione `DATA_DAL_NOME_PRIMA` (default False). Sequenze e duplicati usano sempre exif_dt/json_dt.
+- Disco /mnt/PP_backup dell'utente con settori danneggiati (I/O error in dmesg): copiare i dati su disco sano prima di riordinare. Scansione con cache, timeout, sospetti.txt.
 - Foto senza metadati: classificate comunque; soglie di confidenza tarate separatamente dai casi con metadati.
 - Metadati: rimossi solo alla fine, con `--yes`, mantenendo orientamento e profilo colore; rinomina `AAAA-MM-GG_HHMMSS_nomeoriginale`. Nota: il risparmio di spazio è <2% (EXIF = 10-50 KB per foto).
 - `apply` copia per default (`--move` sposta). Il riconoscimento delle singole persone non è incluso.
