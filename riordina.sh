@@ -52,13 +52,16 @@ WORK="$HOME/foto_work/$BATCH"
 REPORT="$HOME/Downloads/foto-triage-report/$BATCH"
 cd "$QUI"
 
-if [ "$MODO" = "--ricomincia" ]; then rm -f "$WORK/catalog.csv"; fi   # la cache CLIP resta: è più veloce
+FATTO="$WORK/.analisi_completata"   # creato solo quando l'analisi arriva in fondo
+if [ "$MODO" = "--ricomincia" ]; then rm -f "$FATTO"; fi   # la cache CLIP resta: è più veloce
 
-# 4. Analisi (saltata se il catalogo esiste già: così un'interruzione riprende dalla copia)
-if [ ! -f "$WORK/catalog.csv" ]; then
+# 4. Analisi (saltata solo se completata: così un'interruzione durante la copia riprende dalla copia,
+#    mentre un'interruzione durante l'analisi la rifà, riusando la cache CLIP)
+if [ ! -f "$FATTO" ]; then
   LIMITE=()
   if [ "$MODO" = "--prova" ]; then LIMITE=(--limit 500); fi
-  "$PYTHON" -m foto_triage analizza --src "$SRC" --work "$WORK" "${LIMITE[@]}"
+  "$PYTHON" -m foto_triage analizza --src "$SRC" --work "$WORK" --force "${LIMITE[@]}"
+  touch "$FATTO"
 else
   echo ">> Analisi già fatta per '$BATCH' (usa --ricomincia per rifarla)"
 fi
