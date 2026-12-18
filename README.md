@@ -226,4 +226,8 @@ pip install --force-reinstall torch torchvision --index-url https://download.pyt
 
 **La barra `hash` sembra ferma / il disco è lento**: su un disco esterno USB la prima scansione può richiedere ore. Puoi interrompere con Ctrl+C e rilanciare lo stesso comando: gli hash già calcolati sono salvati in `~/foto_work/<batch>/hash_cache.jsonl` e non vengono ricalcolati. I video non vengono letti per intero (solo quelli con dimensione identica a un altro video, per trovare le copie).
 
+**Il disco si blocca tutto (settori danneggiati)**: se per 60 s nessun file viene completato, lo script mostra quali file sta leggendo. Premendo Ctrl+C in quel momento, quei file vengono scritti in `~/foto_work/<batch>/sospetti.txt` e saltati al prossimo avvio (cancella il file per riprovarli). Verifica il disco con `sudo dmesg | grep -i "i/o error"`: se compaiono errori, copia prima i dati su un disco sano.
+
+**Processi in parallelo**: di default al massimo 8 (`FOTO_PROCESSI=4 ./riordina.sh ...` per cambiarli; su un disco meccanico esterno meno processi possono essere più veloci).
+
 **File danneggiati o che bloccano la lettura**: dopo 180 secondi un file viene saltato (si cambia con `FOTO_TIMEOUT=300 ./riordina.sh ...`). L'elenco è in `~/foto_work/<batch>/file_problematici.txt`; quei file non vengono copiati e restano nella cartella originale (`non_copiati.txt`).

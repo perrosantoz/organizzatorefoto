@@ -6,7 +6,8 @@ import os
 import random
 import re
 import subprocess
-from concurrent.futures import TimeoutError as FuturesTimeout, as_completed
+import time
+from concurrent.futures import FIRST_COMPLETED, TimeoutError as FuturesTimeout, wait
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +26,9 @@ RE_NOME_DATA = re.compile(
     r"(?:[-_. T]?([01]\d|2[0-3])([0-5]\d)([0-5]\d))?(?!\d)"
 )
 RE_COPIA = re.compile(r"^(.*)\((\d+)\)(\.[^.]+)$")  # "foto(1).jpg": schema dei duplicati di Takeout
+# Processi in parallelo: su un disco esterno troppe letture insieme rallentano (il disco salta da un file all'altro)
+PROCESSI = int(os.environ.get("FOTO_PROCESSI", min(os.cpu_count() or 4, 8)))
+STALLO_S = int(os.environ.get("FOTO_STALLO", "60"))  # nessun file completato per questo tempo: avvisa e mostra quali file sono in lettura
 TIMEOUT_FILE_S = int(os.environ.get("FOTO_TIMEOUT", "180"))  # oltre questo tempo un file è considerato bloccato (disco danneggiato, file corrotto)
 
 
@@ -174,8 +178,16 @@ def calcola_hash(file, work, processi=None):
                 cache[(d["path"], d["chiave"])] = d
             except (json.JSONDecodeError, KeyError):
                 pass
+    sospetti_file = work / "sospetti.txt"   # file che hanno bloccato il disco in un'esecuzione precedente
+    sospetti = set(sospetti_file.read_text(encoding="utf-8").splitlines()) if sospetti_file.exists() else set()
     risultati, da_fare = {}, []
+    problematici = []
     for p in file:
+        if p in sospetti:
+            risultati[p] = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0,
+                            "errore": "saltato: bloccava la lettura in un'esecuzione precedente (sospetti.txt)"}
+            problematici.append(p)
+            continue
         try:
             k = chiave_file(p)
         except OSError as e:
@@ -188,24 +200,64 @@ def calcola_hash(file, work, processi=None):
     if len(file) - len(da_fare):
         print(f"Hash già calcolati (cache): {len(file) - len(da_fare)}")
 
-    problematici = []
-    with open(cache_file, "a", encoding="utf-8") as out, ProcessPool(max_workers=processi or os.cpu_count()) as pool:
-        futuri = {pool.schedule(hash_one, args=(p,), timeout=TIMEOUT_FILE_S): (p, k) for p, k in da_fare}
-        for fut in tqdm(as_completed(futuri), total=len(futuri), desc="hash"):  # in ordine di completamento
-            p, k = futuri[fut]
-            try:
-                r = fut.result()
-            except FuturesTimeout:
-                r = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0,
-                     "errore": f"bloccato oltre {TIMEOUT_FILE_S} s (file danneggiato o disco lento)"}
-                problematici.append(p)
-            except Exception as e:  # il processo è morto (es. memoria esaurita su un'immagine enorme)
-                r = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0, "errore": str(e)[:100]}
-                problematici.append(p)
-            risultati[p] = r
-            if p not in problematici:  # i file bloccati non vanno in cache: al prossimo giro si riprovano
-                out.write(json.dumps({**r, "chiave": k}) + "\n")
-                out.flush()
+    if sospetti & set(file):
+        print(f"Salto {len(sospetti & set(file))} file sospetti (elenco in {sospetti_file}; cancellalo per riprovarli)")
+
+    def registra(p, k, r, ok):
+        risultati[p] = r
+        if ok:  # i file bloccati non vanno in cache: al prossimo giro si riprovano
+            out.write(json.dumps({**r, "chiave": k}) + "\n")
+            out.flush()
+        else:
+            problematici.append(p)
+
+    out = open(cache_file, "a", encoding="utf-8")
+    pool = ProcessPool(max_workers=processi or PROCESSI)
+    futuri = {pool.schedule(hash_one, args=(p,), timeout=TIMEOUT_FILE_S): (p, k) for p, k in da_fare}
+    in_attesa = set(futuri)
+    barra = tqdm(total=len(futuri), desc="hash")
+    ultimo_progresso = time.monotonic()
+    avvisato = False
+    try:
+        while in_attesa:
+            fatti, in_attesa = wait(in_attesa, timeout=10, return_when=FIRST_COMPLETED)
+            for fut in fatti:
+                p, k = futuri[fut]
+                try:
+                    registra(p, k, fut.result(), True)
+                except FuturesTimeout:
+                    registra(p, k, {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0,
+                                    "errore": f"bloccato oltre {TIMEOUT_FILE_S} s (file danneggiato o disco lento)"}, False)
+                except Exception as e:  # il processo è morto (es. memoria esaurita su un'immagine enorme)
+                    registra(p, k, {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0,
+                                    "errore": str(e)[:100]}, False)
+            if fatti:
+                barra.update(len(fatti))
+                ultimo_progresso, avvisato = time.monotonic(), False
+            elif not avvisato and time.monotonic() - ultimo_progresso > STALLO_S:
+                in_lettura = [futuri[f][0] for f in in_attesa if f.running()]
+                (work / "in_corso.txt").write_text("\n".join(in_lettura), encoding="utf-8")
+                barra.write(f"\n!! Nessun file completato da {STALLO_S} s. In lettura ora ({len(in_lettura)}):")
+                for x in in_lettura[:10]:
+                    barra.write(f"   {x}")
+                barra.write("   Se il disco ha settori danneggiati, i messaggi del kernel lo mostrano: sudo dmesg | tail -30\n"
+                            "   Se premi Ctrl+C ora, questi file vengono saltati al prossimo avvio.")
+                avvisato = True
+    except KeyboardInterrupt:
+        barra.close()
+        if time.monotonic() - ultimo_progresso > STALLO_S:  # interrotto durante un blocco: i file in lettura sono sospetti
+            nuovi = [futuri[f][0] for f in in_attesa if f.running()]
+            with open(sospetti_file, "a", encoding="utf-8") as f:
+                f.writelines(x + "\n" for x in nuovi)
+            print(f"\nInterrotto durante un blocco: {len(nuovi)} file aggiunti a {sospetti_file} (saltati al prossimo avvio).")
+        print(f"Interrotto. Hash salvati: {len(risultati)}. Rilancia lo stesso comando per riprendere.")
+        out.close()
+        pool.stop()
+        os._exit(130)  # esce subito, senza aspettare i processi bloccati sul disco
+    barra.close()
+    out.close()
+    pool.close()
+    pool.join()
 
     # Video: hash esatto solo quando due o più video hanno la stessa dimensione (possibili copie identiche)
     per_dim = {}
