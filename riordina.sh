@@ -11,14 +11,22 @@ set -euo pipefail
 QUI="$(cd "$(dirname "$0")" && pwd)"        # cartella del progetto
 VENV="${FOTO_VENV:-$HOME/foto-env}"          # ambiente Python (cambiabile con FOTO_VENV=...)
 
-if [ $# -lt 2 ]; then
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
   sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 fi
 SRC="$(realpath "$1")"
 DST="$(realpath -m "$2")"
 MODO="${3:-}"
+case "$MODO" in
+  ""|--prova|--ricomincia) ;;
+  *) echo "Terzo argomento non valido: '$MODO' (ammessi: --prova, --ricomincia)."
+     echo "Servono solo due percorsi: CARTELLA_FOTO e CARTELLA_SSD."; exit 1 ;;
+esac
 [ -d "$SRC" ] || { echo "Cartella foto non trovata: $SRC"; exit 1; }
+case "$DST/" in
+  "$SRC"/*) echo "La destinazione ($DST) non può stare dentro la cartella delle foto ($SRC)."; exit 1 ;;
+esac
 
 # 1. Programmi di sistema
 MANCANTI=()
@@ -43,6 +51,7 @@ if ! "$VENV/bin/python" -c "import torch, torchvision, open_clip" >/dev/null 2>&
   "$VENV/bin/python" -c "import torch, torchvision, open_clip" \
     || { echo "!! L'ambiente non funziona: incolla questo output nella chat"; exit 1; }
 fi
+"$VENV/bin/pip" install -q -r "$QUI/requirements.txt"   # aggiunge eventuali librerie nuove (veloce se già presenti)
 PYTHON="$VENV/bin/python"
 
 # 3. Cartella di lavoro: una per ogni batch, con il nome della cartella delle foto

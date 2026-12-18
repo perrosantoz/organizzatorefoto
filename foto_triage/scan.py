@@ -6,13 +6,14 @@ import os
 import random
 import re
 import subprocess
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout, as_completed
 from datetime import datetime
 from pathlib import Path
 
 import imagehash
 import pandas as pd
 from PIL import Image, ImageOps
+from pebble import ProcessPool
 from tqdm import tqdm
 
 from .catalogo import COLONNE, percorso_catalogo, salva
@@ -24,6 +25,7 @@ RE_NOME_DATA = re.compile(
     r"(?:[-_. T]?([01]\d|2[0-3])([0-5]\d)([0-5]\d))?(?!\d)"
 )
 RE_COPIA = re.compile(r"^(.*)\((\d+)\)(\.[^.]+)$")  # "foto(1).jpg": schema dei duplicati di Takeout
+TIMEOUT_FILE_S = int(os.environ.get("FOTO_TIMEOUT", "180"))  # oltre questo tempo un file è considerato bloccato (disco danneggiato, file corrotto)
 
 
 def elenca_immagini(src):
@@ -36,16 +38,23 @@ def elenca_immagini(src):
     return sorted(trovati)
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blocco in iter(lambda: f.read(1 << 20), b""):  # legge a blocchi da 1 MB
+            h.update(blocco)
+    return h.hexdigest()
+
+
 def hash_one(path):
-    """Calcola SHA-256 (identità esatta), hash percettivo (somiglianza visiva) e dimensioni."""
+    """Calcola SHA-256 (identità esatta), hash percettivo (somiglianza visiva) e dimensioni.
+    I video NON vengono letti qui: l'hash esatto si calcola dopo, solo se due video hanno la stessa dimensione."""
     out = {"path": path, "sha256": "", "phash": "", "width": 0, "height": 0, "errore": ""}
     try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for blocco in iter(lambda: f.read(1 << 20), b""):  # legge a blocchi da 1 MB
-                h.update(blocco)
-        out["sha256"] = h.hexdigest()
-        if tipo_file(path) != "foto":   # video e GIF: solo l'hash esatto, niente hash percettivo
+        if tipo_file(path) == "video":
+            return out
+        out["sha256"] = sha256_file(path)
+        if tipo_file(path) != "foto":   # GIF: solo l'hash esatto, niente hash percettivo
             return out
         with Image.open(path) as img:
             out["width"], out["height"] = img.size
@@ -57,13 +66,13 @@ def hash_one(path):
     return out
 
 
-def leggi_exif(paths):
-    """Chiama exiftool su un blocco di file; restituisce {percorso: tag}."""
+def leggi_exif(paths, timeout=None):
+    """Chiama exiftool su un blocco di file; restituisce {percorso: tag}. Solleva TimeoutExpired se si blocca."""
     # -api QuickTimeUTC: le date dei video (salvate in UTC) vengono convertite in ora locale
     cmd = ["exiftool", "-json", "-n", "-charset", "filename=utf8", "-api", "QuickTimeUTC",
            "-DateTimeOriginal", "-CreateDate", "-MediaCreateDate", "-Make", "-Model",
            "-GPSLatitude", "-GPSLongitude", "-GPSCoordinates", *paths]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     try:
         dati = json.loads(r.stdout or "[]")
     except json.JSONDecodeError:
@@ -145,6 +154,96 @@ def data_da_nome(nome):
         return ""
 
 
+def chiave_file(path):
+    """Dimensione e data di modifica: se cambiano, l'hash salvato in cache non vale più."""
+    st = os.stat(path)
+    return f"{st.st_size}:{int(st.st_mtime)}"
+
+
+def calcola_hash(file, work, processi=None):
+    """Hash di tutti i file in parallelo, con:
+    - cache su disco (hash_cache.jsonl): se si interrompe, al riavvio riparte da dove era;
+    - timeout per file: un file bloccato viene saltato (finisce in Dubbi) invece di fermare tutto;
+    - barra di avanzamento che non si ferma per un singolo file lento."""
+    cache_file = work / "hash_cache.jsonl"
+    cache = {}
+    if cache_file.exists():
+        for riga in cache_file.read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(riga)
+                cache[(d["path"], d["chiave"])] = d
+            except (json.JSONDecodeError, KeyError):
+                pass
+    risultati, da_fare = {}, []
+    for p in file:
+        try:
+            k = chiave_file(p)
+        except OSError as e:
+            risultati[p] = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0, "errore": str(e)[:100]}
+            continue
+        if (p, k) in cache:
+            risultati[p] = {c: cache[(p, k)][c] for c in ("path", "sha256", "phash", "width", "height", "errore")}
+        else:
+            da_fare.append((p, k))
+    if len(file) - len(da_fare):
+        print(f"Hash già calcolati (cache): {len(file) - len(da_fare)}")
+
+    problematici = []
+    with open(cache_file, "a", encoding="utf-8") as out, ProcessPool(max_workers=processi or os.cpu_count()) as pool:
+        futuri = {pool.schedule(hash_one, args=(p,), timeout=TIMEOUT_FILE_S): (p, k) for p, k in da_fare}
+        for fut in tqdm(as_completed(futuri), total=len(futuri), desc="hash"):  # in ordine di completamento
+            p, k = futuri[fut]
+            try:
+                r = fut.result()
+            except FuturesTimeout:
+                r = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0,
+                     "errore": f"bloccato oltre {TIMEOUT_FILE_S} s (file danneggiato o disco lento)"}
+                problematici.append(p)
+            except Exception as e:  # il processo è morto (es. memoria esaurita su un'immagine enorme)
+                r = {"path": p, "sha256": "", "phash": "", "width": 0, "height": 0, "errore": str(e)[:100]}
+                problematici.append(p)
+            risultati[p] = r
+            if p not in problematici:  # i file bloccati non vanno in cache: al prossimo giro si riprovano
+                out.write(json.dumps({**r, "chiave": k}) + "\n")
+                out.flush()
+
+    # Video: hash esatto solo quando due o più video hanno la stessa dimensione (possibili copie identiche)
+    per_dim = {}
+    for p in file:
+        if tipo_file(p) == "video" and not risultati[p]["errore"] and not risultati[p]["sha256"]:
+            per_dim.setdefault(os.path.getsize(p), []).append(p)
+    gemelli = [p for gruppo in per_dim.values() if len(gruppo) > 1 for p in gruppo]
+    for p in tqdm(gemelli, desc="video con stessa dimensione"):
+        try:
+            risultati[p]["sha256"] = sha256_file(p)
+        except OSError as e:
+            risultati[p]["errore"] = str(e)[:100]
+
+    if problematici:
+        elenco = work / "file_problematici.txt"
+        elenco.write_text("\n".join(problematici), encoding="utf-8")
+        print(f"ATTENZIONE: {len(problematici)} file bloccati o illeggibili (andranno in Dubbi). Elenco: {elenco}")
+    return [risultati[p] for p in file]
+
+
+def leggi_tutti_exif(file):
+    """exiftool a blocchi da 200 file, con tempo massimo: se un blocco si blocca, rilegge i file uno per uno."""
+    exif, bloccati = {}, []
+    for i in tqdm(range(0, len(file), 200), desc="exif"):
+        blocco = file[i:i + 200]
+        try:
+            exif.update(leggi_exif(blocco, timeout=max(120, 3 * len(blocco))))
+        except subprocess.TimeoutExpired:
+            for p in tqdm(blocco, desc="exif file per file", leave=False):
+                try:
+                    exif.update(leggi_exif([p], timeout=TIMEOUT_FILE_S))
+                except subprocess.TimeoutExpired:
+                    bloccati.append(p)
+    if bloccati:
+        print(f"ATTENZIONE: exiftool bloccato su {len(bloccati)} file (andranno in Dubbi): {bloccati[:5]}")
+    return exif, set(bloccati)
+
+
 def esegui(src, work, limite=0, force=False, processi=None):
     work = Path(work).expanduser()
     work.mkdir(parents=True, exist_ok=True)
@@ -158,12 +257,12 @@ def esegui(src, work, limite=0, force=False, processi=None):
         random.seed(42)  # seme fisso: stesso campione a ogni esecuzione
         file = sorted(random.sample(file, limite))
 
-    with ProcessPoolExecutor(processi) as ex:  # un processo per core
-        hashes = list(tqdm(ex.map(hash_one, file, chunksize=16), total=len(file), desc="hash"))
+    hashes = calcola_hash(file, work, processi)
 
-    exif = {}
-    for i in tqdm(range(0, len(file), 200), desc="exif"):  # exiftool a blocchi da 200 file
-        exif.update(leggi_exif(file[i:i + 200]))
+    exif, bloccati = leggi_tutti_exif([h["path"] for h in hashes if not h["errore"]])
+    for h in hashes:
+        if h["path"] in bloccati:
+            h["errore"] = "metadati illeggibili (exiftool bloccato)"
 
     righe = []
     for h in tqdm(hashes, desc="metadati"):

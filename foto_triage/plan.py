@@ -69,11 +69,15 @@ def applica(work, dst, sposta=False, salta_cestino=False):
     dst = Path(dst).expanduser()
     operazione = shutil.move if sposta else shutil.copy2  # copy2 mantiene anche la data di modifica
     fatti = 0
+    non_copiati = []  # (percorso, motivo): file danneggiati o bloccati, lasciati dove sono
     try:
         for i, r in tqdm(list(df.iterrows()), desc="copia" if not sposta else "sposta"):
             if r["dest_dir"] == "" or (r["dest"] and (dst / r["dest"]).exists()):
                 continue                                       # già fatto (si può riprendere dopo un'interruzione)
             if salta_cestino and r["status"] == "cestina":
+                continue
+            if "bloccat" in r["errore"]:                       # si bloccherebbe di nuovo: non lo tocca
+                non_copiati.append((r["path"], r["errore"]))
                 continue
             cartella = dst / r["dest_dir"]
             cartella.mkdir(parents=True, exist_ok=True)
@@ -82,7 +86,13 @@ def applica(work, dst, sposta=False, salta_cestino=False):
             while target.exists():                             # stesso nome: aggiunge _1, _2 ... senza sovrascrivere
                 target = cartella / f"{Path(r['name']).stem}_{k}{Path(r['name']).suffix}"
                 k += 1
-            operazione(r["path"], target)
+            try:
+                operazione(r["path"], target)
+            except (OSError, shutil.Error) as e:               # file danneggiato: lo segnala e prosegue
+                non_copiati.append((r["path"], str(e)[:150]))
+                if target.exists() and not sposta:
+                    target.unlink()                            # niente copie a metà
+                continue
             df.at[i, "dest"] = target.relative_to(dst).as_posix()
             fatti += 1
             if fatti % 500 == 0:
@@ -90,3 +100,8 @@ def applica(work, dst, sposta=False, salta_cestino=False):
     finally:
         salva(df, work)
     print(f"Fatto: {fatti} file in {dst}")
+    if non_copiati:
+        elenco = Path(work).expanduser() / "non_copiati.txt"
+        elenco.write_text("\n".join(f"{p}\t{m}" for p, m in non_copiati), encoding="utf-8")
+        print(f"ATTENZIONE: {len(non_copiati)} file NON copiati (danneggiati o bloccati), restano nella cartella "
+              f"originale. Elenco: {elenco}")

@@ -223,3 +223,7 @@ organizzatorefoto/
 ```bash
 pip install --force-reinstall torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```
+
+**La barra `hash` sembra ferma / il disco è lento**: su un disco esterno USB la prima scansione può richiedere ore. Puoi interrompere con Ctrl+C e rilanciare lo stesso comando: gli hash già calcolati sono salvati in `~/foto_work/<batch>/hash_cache.jsonl` e non vengono ricalcolati. I video non vengono letti per intero (solo quelli con dimensione identica a un altro video, per trovare le copie).
+
+**File danneggiati o che bloccano la lettura**: dopo 180 secondi un file viene saltato (si cambia con `FOTO_TIMEOUT=300 ./riordina.sh ...`). L'elenco è in `~/foto_work/<batch>/file_problematici.txt`; quei file non vengono copiati e restano nella cartella originale (`non_copiati.txt`).
