@@ -7,7 +7,7 @@ import random
 import re
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 import imagehash
@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 from tqdm import tqdm
 
 from .catalogo import COLONNE, percorso_catalogo, salva
-from .config import IMG_EXT
+from .config import tipo_file
 
 # Data nel nome: 20230714, 2023-07-14, 20230714_153022, IMG-20230714-WA0003 ...
 RE_NOME_DATA = re.compile(
@@ -31,7 +31,7 @@ def elenca_immagini(src):
     trovati = []
     for radice, _cartelle, nomi in os.walk(src):
         for n in nomi:
-            if Path(n).suffix.lower() in IMG_EXT:
+            if tipo_file(n):
                 trovati.append(os.path.join(radice, n))
     return sorted(trovati)
 
@@ -45,6 +45,8 @@ def hash_one(path):
             for blocco in iter(lambda: f.read(1 << 20), b""):  # legge a blocchi da 1 MB
                 h.update(blocco)
         out["sha256"] = h.hexdigest()
+        if tipo_file(path) != "foto":   # video e GIF: solo l'hash esatto, niente hash percettivo
+            return out
         with Image.open(path) as img:
             out["width"], out["height"] = img.size
             img.draft("RGB", (256, 256))  # i JPEG si decodificano già ridotti: molto più veloce
@@ -57,8 +59,10 @@ def hash_one(path):
 
 def leggi_exif(paths):
     """Chiama exiftool su un blocco di file; restituisce {percorso: tag}."""
-    cmd = ["exiftool", "-json", "-n", "-charset", "filename=utf8",
-           "-DateTimeOriginal", "-CreateDate", "-Make", "-Model", "-GPSLatitude", "-GPSLongitude", *paths]
+    # -api QuickTimeUTC: le date dei video (salvate in UTC) vengono convertite in ora locale
+    cmd = ["exiftool", "-json", "-n", "-charset", "filename=utf8", "-api", "QuickTimeUTC",
+           "-DateTimeOriginal", "-CreateDate", "-MediaCreateDate", "-Make", "-Model",
+           "-GPSLatitude", "-GPSLongitude", "-GPSCoordinates", *paths]
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     try:
         dati = json.loads(r.stdout or "[]")
@@ -75,7 +79,11 @@ def parse_exif_dt(s):
         d = datetime.strptime(s[:19], "%Y:%m:%d %H:%M:%S")
     except ValueError:
         return ""
-    return d.isoformat() if d.year >= 1990 else ""
+    if d.year < 1990:
+        return ""
+    if re.fullmatch(r"[+-]\d{2}:\d{2}", s[19:25]):  # data con fuso (i video la salvano in UTC): converte in ora locale
+        d = datetime.strptime(s[:25], "%Y:%m:%d %H:%M:%S%z").astimezone().replace(tzinfo=None)
+    return d.isoformat()
 
 
 def trova_sidecar(p):
@@ -110,7 +118,7 @@ def dati_json(p):
     ts = (d.get("photoTakenTime") or {}).get("timestamp")
     if ts:
         try:
-            dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).replace(tzinfo=None).isoformat()
+            dt = datetime.fromtimestamp(int(ts)).isoformat()  # il JSON è in UTC: converte in ora locale
         except (ValueError, OSError):
             pass
     lat = lon = ""
@@ -143,9 +151,9 @@ def esegui(src, work, limite=0, force=False, processi=None):
     if percorso_catalogo(work).exists() and not force:
         raise SystemExit("Esiste già un catalogo in questa cartella di lavoro: usa --force per ricominciare da zero.")
     file = elenca_immagini(Path(src).expanduser().resolve())
-    print(f"Trovate {len(file)} immagini")
+    print(f"Trovati {len(file)} file (foto, video, GIF)")
     if not file:
-        raise SystemExit("Nessuna immagine trovata: controlla il percorso --src.")
+        raise SystemExit("Nessun file trovato: controlla il percorso --src.")
     if limite and limite < len(file):
         random.seed(42)  # seme fisso: stesso campione a ogni esecuzione
         file = sorted(random.sample(file, limite))
@@ -163,15 +171,21 @@ def esegui(src, work, limite=0, force=False, processi=None):
         e = exif.get(h["path"], {})
         riga = {c: "" for c in COLONNE}
         riga.update(h)
-        exif_dt = parse_exif_dt(e.get("DateTimeOriginal")) or parse_exif_dt(e.get("CreateDate"))
+        exif_dt = (parse_exif_dt(e.get("DateTimeOriginal")) or parse_exif_dt(e.get("CreateDate"))
+                   or parse_exif_dt(e.get("MediaCreateDate")))
         json_dt, jlat, jlon = dati_json(p)
         glat, glon = e.get("GPSLatitude"), e.get("GPSLongitude")
+        if not isinstance(glat, (int, float)) and isinstance(e.get("GPSCoordinates"), str):  # video: "lat lon alt"
+            try:
+                glat, glon = (float(x) for x in e["GPSCoordinates"].split()[:2])
+            except ValueError:
+                pass
         if isinstance(glat, (int, float)) and isinstance(glon, (int, float)) and (glat or glon):
             lat, lon = glat, glon
         else:
             lat, lon = jlat, jlon
         riga.update(
-            name=p.name, ext=p.suffix.lower(), size=os.path.getsize(p),
+            name=p.name, ext=p.suffix.lower(), tipo=tipo_file(p.name), size=os.path.getsize(p),
             make=str(e.get("Make", "")).strip(), model=str(e.get("Model", "")).strip(),
             exif_dt=exif_dt, json_dt=json_dt, nome_dt=data_da_nome(p.name),
             mtime_dt=datetime.fromtimestamp(os.path.getmtime(p)).isoformat(),
@@ -187,4 +201,4 @@ def esegui(src, work, limite=0, force=False, processi=None):
     df = pd.DataFrame(righe, columns=COLONNE).fillna("").astype(str)
     salva(df, work)
     con = (df["date_source"].isin(["exif", "json"])).sum()
-    print(f"Catalogo salvato: {len(df)} foto, {con} con data EXIF/JSON, {(df['errore'] != '').sum()} illeggibili")
+    print(f"Catalogo salvato: {len(df)} file ({(df.tipo == 'video').sum()} video, {(df.tipo == 'gif').sum()} GIF), {con} con data EXIF/JSON, {(df['errore'] != '').sum()} illeggibili")

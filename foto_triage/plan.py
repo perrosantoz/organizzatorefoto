@@ -6,7 +6,8 @@ from pathlib import Path
 from tqdm import tqdm
 
 from .catalogo import carica, numero, salva
-from .config import D_CESTINARE, D_FOTO, D_GESTIRE, HOME_CC, KEEP, MANAGE
+from .config import (D_CESTINARE, D_FOTO, D_GESTIRE, D_GIF, D_VIDEO_SENZA_DATA, HOME_CC, KEEP, MANAGE,
+                     VIDEO_INSIEME_ALLE_FOTO)
 
 
 def nome_luogo(r):
@@ -33,13 +34,23 @@ def cartella_dest(r):
         return f"{D_CESTINARE}/{r['motivo']}"
     if r["status"] == "dubbi":
         return f"{D_GESTIRE}/Dubbi"
+    luogo = r["luogo"] or "Senza_luogo"
+    if r["tipo"] == "video":   # video: solo in base ai metadati
+        if not r["date"]:
+            return D_VIDEO_SENZA_DATA
+        radice = D_FOTO if VIDEO_INSIEME_ALLE_FOTO else "Video"
+        return f"{radice}/{r['date'][:4]}/{luogo}"
+    if r["tipo"] == "gif":     # GIF: in Anno/Luogo solo con data affidabile (EXIF/JSON), altrimenti da gestire
+        if r["date_source"] in ("exif", "json"):
+            return f"{D_FOTO}/{r['date'][:4]}/{luogo}"
+        return D_GIF
     cat = r["categoria"]
     if cat in MANAGE:
         return f"{D_GESTIRE}/{MANAGE[cat][0]}"
     if cat not in KEEP:
         return f"{D_GESTIRE}/Non_classificate"
     if r["date"]:
-        base = f"{D_FOTO}/{r['date'][:4]}/{r['luogo'] or 'Senza_luogo'}"
+        base = f"{D_FOTO}/{r['date'][:4]}/{luogo}"
         return base + "/Ereditate" if r["date_source"] == "duplicato" else base
     return f"{D_FOTO}/Senza_data/{KEEP[cat][0]}"
 

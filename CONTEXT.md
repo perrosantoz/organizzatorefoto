@@ -19,11 +19,13 @@ Come ultimo passo, opzionale: togliere i metadati e rinominare i file con la dat
 - Data in cascata: EXIF > JSON Takeout > nome file > ereditata da una foto quasi identica. La data di modifica del file NON si usa.
 - Foto senza metadati: classificate comunque; soglie di confidenza tarate separatamente dai casi con metadati.
 - Metadati: rimossi solo alla fine, con `--yes`, mantenendo orientamento e profilo colore; rinomina `AAAA-MM-GG_HHMMSS_nomeoriginale`. Nota: il risparmio di spazio è <2% (EXIF = 10-50 KB per foto).
-- `apply` copia per default (`--move` sposta). I video non sono toccati. Il riconoscimento delle singole persone non è incluso.
+- `apply` copia per default (`--move` sposta). Il riconoscimento delle singole persone non è incluso.
+- Video e GIF: niente CLIP, solo metadati. Video con data in `Foto/Anno/Luogo/` (config `VIDEO_INSIEME_ALLE_FOTO`), senza data in `Video_senza_data/`. GIF con data EXIF/JSON in `Anno/Luogo`, altrimenti `Da_gestire/GIF/`. Duplicati solo esatti. Date UTC (video, JSON Takeout) convertite in ora locale.
+- Comando unico: `./riordina.sh CARTELLA_FOTO CARTELLA_SSD [--prova|--ricomincia]` (prepara anche l'ambiente `~/foto-env`).
 
 ## Stato
-v0.1. Le fasi scan, dedup, plan, apply, report e finalize sono state provate su immagini sintetiche.
-La classificazione (CLIP + OCR) NON è ancora stata eseguita su foto reali.
+v0.2. Pipeline completa provata (anche CLIP + OCR) su immagini sintetiche, video/GIF di test e foto di esempio di scikit-image.
+Non ancora provata sull'archivio reale dell'utente. Errore noto incontrato: torch/torchvision non abbinati (risolto da riordina.sh).
 
 ## Prossimi passi
 1. Installare le dipendenze (README), provare `python -m foto_triage analizza --src <Takeout> --limit 500`.

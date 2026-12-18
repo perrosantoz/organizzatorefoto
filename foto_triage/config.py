@@ -1,12 +1,22 @@
 """Impostazioni centrali: modifica qui categorie, soglie e nomi delle cartelle."""
 
-# Estensioni considerate immagini (i video vengono ignorati)
+# Estensioni riconosciute (gli altri file vengono ignorati)
 IMG_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".bmp", ".tif", ".tiff"}
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".3gp", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".wmv", ".mpg", ".mpeg"}
+GIF_EXT = {".gif"}
+
+def tipo_file(nome):
+    """'foto', 'video', 'gif' oppure '' (file da ignorare)."""
+    e = "." + nome.rsplit(".", 1)[-1].lower() if "." in nome else ""
+    return "foto" if e in IMG_EXT else "video" if e in VIDEO_EXT else "gif" if e in GIF_EXT else ""
 
 # Cartelle di destinazione sull'SSD
 D_FOTO = "Foto"
 D_GESTIRE = "Da_gestire"
 D_CESTINARE = "Da_cestinare"
+D_VIDEO_SENZA_DATA = "Video_senza_data"
+D_GIF = "Da_gestire/GIF"
+VIDEO_INSIEME_ALLE_FOTO = True  # True: video in Foto/Anno/Luogo; False: in Video/Anno/Luogo
 HOME_CC = "IT"  # codice paese "di casa": all'estero il luogo diventa Città_CC
 
 # Categorie: chiave -> (nome cartella, prompt per CLIP). I prompt sono in inglese perché CLIP funziona meglio così.

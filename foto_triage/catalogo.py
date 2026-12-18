@@ -12,7 +12,8 @@ except ImportError:
 
 # Colonne del catalogo (una riga per foto)
 COLONNE = [
-    "path", "name", "ext", "size", "sha256", "phash", "width", "height", "errore",
+    "path", "name", "ext", "tipo",      # tipo: foto | video | gif
+    "size", "sha256", "phash", "width", "height", "errore",
     "make", "model", "exif_dt", "json_dt", "nome_dt", "mtime_dt",
     "lat", "lon", "date", "date_source",       # date_source: exif | json | nome | duplicato | (vuoto)
     "luogo", "seq_id", "status", "motivo", "riferimento",  # status: keep | cestina | dubbi
@@ -27,7 +28,11 @@ def percorso_catalogo(work):
 
 def carica(work):
     # dtype=str e keep_default_na=False: tutto resta testo e le celle vuote restano "" (niente NaN)
-    return pd.read_csv(percorso_catalogo(work), dtype=str, keep_default_na=False)
+    df = pd.read_csv(percorso_catalogo(work), dtype=str, keep_default_na=False)
+    for c in COLONNE:          # cataloghi creati con versioni precedenti: aggiunge le colonne mancanti
+        if c not in df.columns:
+            df[c] = "foto" if c == "tipo" else ""
+    return df
 
 
 def salva(df, work):

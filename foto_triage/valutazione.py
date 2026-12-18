@@ -21,7 +21,7 @@ def gruppo(df):
 
 def crea_campione(df, n, work, seme=7):
     """Campione casuale: metà foto con metadati e metà senza, per misurare i due casi separatamente."""
-    ok = df[(df["status"] != "cestina") & (df["errore"] == "")]
+    ok = df[(df["status"] != "cestina") & (df["errore"] == "") & (df["tipo"] == "foto")]
     con = ok[(ok["exif_dt"] != "") | (ok["json_dt"] != "")]
     senza = ok.drop(con.index)
     k = n // 2

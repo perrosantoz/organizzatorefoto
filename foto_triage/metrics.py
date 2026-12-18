@@ -19,7 +19,9 @@ def riepilogo(df):
     sha_ok = set(seq.loc[seq["status"] != "cestina", "sha256"])    # quelli ancora presenti dopo i duplicati
     n = max(1, len(df))
     return {
-        "Immagini analizzate": len(df),
+        "File analizzati": len(df),
+        "Video": int((df["tipo"] == "video").sum()),
+        "GIF": int((df["tipo"] == "gif").sum()),
         "Con metadati (EXIF/JSON)": int(((df["exif_dt"] != "") | (df["json_dt"] != "")).sum()),
         "Da cestinare": int(cest.sum()),
         "Spazio recuperabile (MB)": round(numero(df.loc[cest, "size"]).sum() / 1e6, 1),
@@ -35,7 +37,7 @@ def riepilogo(df):
 def _gruppo_dest(d):
     if d.startswith("Foto/Senza_data"):
         return "Foto/Senza_data"
-    if d.startswith("Foto/"):
+    if d.startswith("Foto/") or d.startswith("Video/"):
         return "Foto/Anno-Luogo" + ("/Ereditate" if d.endswith("Ereditate") else "")
     return "/".join(d.split("/")[:2])
 

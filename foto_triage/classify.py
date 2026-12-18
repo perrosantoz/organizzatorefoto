@@ -128,7 +128,7 @@ def fattori(r, parole):
 def esegui(work, nome="ViT-B-32", pretrained="laion2b_s34b_b79k", lotto=64):
     work = Path(work).expanduser()
     df = carica(work)
-    attivi = df[(df["status"] != "cestina") & (df["errore"] == "")]
+    attivi = df[(df["status"] != "cestina") & (df["errore"] == "") & (df["tipo"] == "foto")]  # video e GIF esclusi
     model, pre, tok, dev = carica_modello(nome, pretrained)
     print("Dispositivo:", dev)
     emb, validi = calcola_embeddings(attivi["path"].tolist(), model, pre, dev,

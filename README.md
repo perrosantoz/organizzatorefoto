@@ -1,6 +1,6 @@
 # foto-triage
 
-Riordina in locale decine di migliaia di foto esportate da Google (Takeout): separa meme, screenshot e chat,
+Riordina in locale decine di migliaia di foto, video e GIF esportati da Google (Takeout): separa meme, screenshot e chat,
 elimina i duplicati sicuri, protegge le sequenze/raffiche e organizza il resto in `Anno/Luogo`.
 Include una dashboard con le metriche di precisione.
 
@@ -25,17 +25,32 @@ e Tesseract per l'OCR. Funziona su CPU, e usa la GPU NVIDIA da sola se la trova.
 ```
 SSD/
 ├─ Foto/
-│   ├─ 2023/Roma/               foto con data e GPS
+│   ├─ 2023/Roma/               foto e video con data e GPS
 │   ├─ 2023/Roma/Ereditate/     versioni modificate che hanno ereditato data/luogo da un originale
 │   ├─ 2023/Senza_luogo/        con data ma senza GPS
 │   └─ Senza_data/Persone|Paesaggi|Citta|Cibo|Animali|Altro/
 ├─ Da_gestire/
 │   ├─ Meme/  Screenshot/  Chat/  Documenti/  Scaricate/
+│   ├─ GIF/                     GIF senza data affidabile (di solito meme da WhatsApp)
 │   └─ Dubbi/                   confidenza bassa, ambiguità, file illeggibili
+├─ Video_senza_data/            video senza nessuna data
 └─ Da_cestinare/
     ├─ identico/                stessi byte di un altro file
     └─ copia_senza_metadati/    copia ridimensionata di un originale con metadati (match unico)
 ```
+
+## Video e GIF
+
+Non vengono classificati per contenuto (CLIP lavora solo sulle foto): si ordinano con i metadati.
+
+| File | Con data | Senza data |
+|---|---|---|
+| Video | `Foto/Anno/Luogo/`, accanto alle foto dello stesso evento (con `VIDEO_INSIEME_ALLE_FOTO = False` vanno in `Video/Anno/Luogo/`) | `Video_senza_data/` |
+| GIF | `Foto/Anno/Luogo/` solo se la data viene da EXIF o JSON di Takeout (es. animazioni create da Google Foto) | `Da_gestire/GIF/` |
+
+- La data dei video viene da EXIF/QuickTime (convertita da UTC all'ora locale), dal JSON di Takeout o dal nome file (`VID-20230714-WA0003.mp4`); il luogo dalle coordinate GPS del video, se ci sono.
+- Duplicati: per video e GIF vale solo il controllo esatto (stessi byte).
+- `finalize` rinomina anche video e GIF con la data, ma non ne toglie i metadati (pesano pochi KB su file da decine di MB).
 
 ## Principi di sicurezza
 
@@ -163,6 +178,7 @@ I singoli passi si possono lanciare anche separatamente: `scan`, `dedup`, `class
 | `MOD_MAX` | 12 | distanza massima per considerare una versione modificata |
 | `MARGIN` | 6 | scarto minimo tra il miglior candidato e il secondo (altrimenti `Dubbi`) |
 | `CONF_MIN`, `MARGIN_MIN` | 0.45, 0.10 | sotto queste soglie la foto va in `Dubbi` |
+| `VIDEO_INSIEME_ALLE_FOTO` | True | video nelle cartelle `Foto/Anno/Luogo` (False: cartella `Video/` separata) |
 | `HOME_CC` | IT | paese "di casa": all'estero la cartella luogo diventa `Città_CC` |
 
 ## Metriche
@@ -194,9 +210,8 @@ organizzatorefoto/
 
 ## Limiti noti
 
-- I video non vengono toccati. Il riconoscimento delle singole persone non è incluso.
+- Il riconoscimento delle singole persone non è incluso. Video e GIF non vengono classificati per contenuto.
 - Takeout ha casi particolari nei nomi dei JSON: quelli più comuni sono gestiti, non tutti.
-- La data del JSON è in UTC e quella EXIF è locale: a cavallo della mezzanotte di Capodanno l'anno può differire.
 - Il luogo è la città più vicina (offline, database GeoNames), non l'indirizzo; i nomi possono essere in inglese (es. `Rome`).
 - La rimozione metadati non riguarda HEIC/HEIF.
 - I pesi euristici in `classify.py` (funzione `fattori`) sono ragionevoli ma da tarare sul tuo archivio.

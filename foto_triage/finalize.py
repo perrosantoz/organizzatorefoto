@@ -36,7 +36,8 @@ def esegui(work, dst, strip=True, rinomina=True):
         print(f"Metadati rimossi da {len(files)} file")
     if rinomina:
         log = ["vecchio;nuovo"]
-        da_fare = presenti[(presenti["date"] != "") & presenti["dest"].str.startswith(D_FOTO + "/")]
+        da_fare = presenti[(presenti["date"] != "")
+                           & (presenti["dest"].str.startswith(D_FOTO + "/") | presenti["dest"].str.startswith("Video/"))]
         for i, r in da_fare.iterrows():
             vecchio = dst / r["dest"]
             if not vecchio.exists() or RE_GIA_DATATO.match(vecchio.name):

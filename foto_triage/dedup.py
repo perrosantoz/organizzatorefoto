@@ -18,7 +18,7 @@ def hamming_matrice(a, b):
 
 def assegna_sequenze(df):
     """Foto della stessa fotocamera con scatti a meno di SEQ_GAP_S secondi: stesso seq_id."""
-    sel = df[df["date_source"].isin(["exif", "json"]) & (df["date"].str.len() == 19)]
+    sel = df[(df["tipo"] == "foto") & df["date_source"].isin(["exif", "json"]) & (df["date"].str.len() == 19)]
     contatore = 0
     for _, g in sel.groupby(sel["make"] + "|" + sel["model"]):
         g = g.assign(_t=pd.to_datetime(g["date"], format="ISO8601")).sort_values(["_t", "name"])
@@ -41,7 +41,7 @@ def duplicati_esatti(df):
 
 def copie_senza_metadati(df):
     """Per le foto senza data EXIF/JSON cerca l'originale con metadati più simile (hash percettivo)."""
-    tenute = df[(df["status"] == "keep") & (df["phash"] != "")]
+    tenute = df[(df["status"] == "keep") & (df["phash"] != "") & (df["tipo"] == "foto")]  # solo foto
     ancore = tenute[tenute["date_source"].isin(["exif", "json"])]
     cand = tenute[~tenute["date_source"].isin(["exif", "json"])]
     if ancore.empty or cand.empty:
